@@ -46,19 +46,27 @@ pub fn write(game: &Game, path: &Path) -> Result<(), String> {
     tmp.persist(path).map_err(|e| e.to_string())?;
     Ok(())
 }
+/// Read a whole file of at most `limit` bytes as UTF-8, refusing anything
+/// longer before it is held in memory.
 #[cfg(not(target_arch = "wasm32"))]
-pub fn read(path: &Path) -> Result<Game, String> {
+pub fn read_bounded(path: &Path, limit: usize) -> Result<String, String> {
     use std::io::Read;
-    let file = std::fs::File::open(path).map_err(|e| format!("Cannot open save: {e}"))?;
+    let file =
+        std::fs::File::open(path).map_err(|e| format!("Cannot open {}: {e}", path.display()))?;
     let mut bytes = vec![];
-    file.take(5_000_001)
+    file.take(limit as u64 + 1)
         .read_to_end(&mut bytes)
         .map_err(|e| e.to_string())?;
-    if bytes.len() > 5_000_000 {
-        return Err("Save exceeds 5 MB".into());
+    if bytes.len() > limit {
+        return Err(format!("{} exceeds {} bytes", path.display(), limit));
     }
+    String::from_utf8(bytes).map_err(|_| "File is not UTF-8".to_string())
+}
+#[cfg(not(target_arch = "wasm32"))]
+pub fn read(path: &Path) -> Result<Game, String> {
+    let text = read_bounded(path, 5_000_000).map_err(|e| format!("Cannot read save: {e}"))?;
     let envelope: Envelope =
-        serde_json::from_slice(&bytes).map_err(|e| format!("Invalid save: {e}"))?;
+        serde_json::from_str(&text).map_err(|e| format!("Invalid save: {e}"))?;
     if envelope.version < 4 {
         return Err(
             "Save from the three-floor prototype: the complex has grown. Start a new signal."
@@ -97,7 +105,7 @@ pub fn retire(path: &Path) -> Result<(), String> {
 /// so death cannot be undone by reloading an earlier turn.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn retire_if_same_run(path: &Path, seed: u64) -> bool {
-    let same = std::fs::read_to_string(path)
+    let same = read_bounded(path, 5_000_000)
         .ok()
         .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
         .is_some_and(|v| v["game"]["seed"].as_u64() == Some(seed));
@@ -157,6 +165,33 @@ mod tests {
         let mut g = Game::new(3);
         g.tiles.clear();
         assert!(write(&g, &p).is_err());
+    }
+    #[test]
+    fn a_crafted_save_with_an_off_map_post_or_bad_action_is_refused() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("save.json");
+        let g = Game::new(3);
+        write(&g, &p).unwrap();
+        let text = std::fs::read_to_string(&p).unwrap();
+        let mut v: serde_json::Value = serde_json::from_str(&text).unwrap();
+        v["game"]["enemies"][0]["home"] = serde_json::json!({"x": -5, "y": -5});
+        std::fs::write(&p, v.to_string()).unwrap();
+        assert!(read(&p).unwrap_err().contains("sentinel"));
+        let mut v: serde_json::Value = serde_json::from_str(&text).unwrap();
+        v["game"]["actions"] = serde_json::json!([{"Move": [i32::MIN, 0]}]);
+        std::fs::write(&p, v.to_string()).unwrap();
+        assert!(read(&p).unwrap_err().contains("action log"));
+        let mut v: serde_json::Value = serde_json::from_str(&text).unwrap();
+        v["game"]["terminals_solved"] = serde_json::json!(30_000_000);
+        std::fs::write(&p, v.to_string()).unwrap();
+        assert!(read(&p).is_err());
+        let mut v: serde_json::Value = serde_json::from_str(&text).unwrap();
+        v["game"]["events"] =
+            serde_json::json!([{"turn": 0, "kind": "status", "text": "x".repeat(5000)}]);
+        std::fs::write(&p, v.to_string()).unwrap();
+        assert!(read(&p).unwrap_err().contains("history"));
+        std::fs::write(&p, "x".repeat(5_000_001)).unwrap();
+        assert!(read(&p).unwrap_err().contains("exceeds"));
     }
     #[test]
     fn morgue_files_hold_the_recap_and_events() {

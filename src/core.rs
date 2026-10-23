@@ -352,6 +352,11 @@ pub const ANALYZE_COST: u32 = 2;
 pub const PULSE_COST: u32 = 2;
 pub const PULSE_RANGE: i32 = 3;
 pub const MAX_ACTIONS: usize = 20_000;
+/// A run longer than this cannot be saved or loaded; it is far past any real expedition.
+pub const MAX_TURNS: u32 = 1_000_000;
+/// Longest event text accepted from a save, so no save can smuggle a long
+/// instruction into the model's snapshot.
+pub const MAX_EVENT_TEXT: usize = 300;
 /// Fitted power modules. All of them draw on one shared power pool, so every
 /// module you fit is a decision about what to spend it on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -1022,7 +1027,7 @@ impl Game {
         self.events.push(Event {
             turn: self.turn,
             kind: kind.into(),
-            text: text.into(),
+            text: text.chars().take(MAX_EVENT_TEXT).collect(),
         });
         if self.events.len() > 2000 {
             self.events.drain(..self.events.len() - 2000);
@@ -1120,7 +1125,9 @@ impl Game {
         self.standing[Faction::ALL.iter().position(|x| *x == f).unwrap()]
     }
     pub fn step(&mut self, dx: i32, dy: i32) {
-        if self.outcome != Outcome::Exploring || dx.abs() + dy.abs() != 1 {
+        if self.outcome != Outcome::Exploring
+            || !matches!((dx, dy), (0, 1) | (0, -1) | (1, 0) | (-1, 0))
+        {
             return;
         }
         let next = self.player.offset(dx, dy);
@@ -2658,16 +2665,39 @@ impl Game {
             }
         }
         for e in &self.enemies {
+            let on_map = |p: Option<Pos>| p.is_none_or(|p| Self::index(p).is_some());
             if !self.floor(e.pos)
                 || e.pos == self.player
                 || !positions.insert(e.pos)
                 || e.hp <= 0
                 || e.hp > 22
+                || !on_map(e.home)
+                || !on_map(e.last_seen)
+                || !on_map(e.flank)
+                || e.stun > 100
+                || e.patience > 100
             {
                 return Err("Invalid sentinel".into());
             }
         }
+        // Counters are bounded so that a crafted save cannot overflow the
+        // score or the turn counter.
+        if self.turn > MAX_TURNS
+            || self.kills > 10_000
+            || self.terminals_solved > FLOORS as u32
+            || self.actions.iter().any(|a| match *a {
+                Action::Move(dx, dy) => !matches!((dx, dy), (0, 1) | (0, -1) | (1, 0) | (-1, 0)),
+                Action::Answer(i) => i >= 3,
+                _ => false,
+            })
+        {
+            return Err("Invalid counters or action log".into());
+        }
         if self.events.len() > 2000
+            || self
+                .events
+                .iter()
+                .any(|e| e.text.chars().count() > MAX_EVENT_TEXT || e.kind.chars().count() > 24)
             || self.chat.len() > 100
             || self.chat.iter().any(|c| {
                 !matches!(c.role.as_str(), "user" | "assistant") || c.content.chars().count() > 1200

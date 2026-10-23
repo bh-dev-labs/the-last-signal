@@ -106,9 +106,19 @@ impl Profile {
     pub fn to_json(&self) -> String {
         serde_json::to_string(self).unwrap_or_default()
     }
+    /// Parse a stored history. Runs with impossible values are dropped and long
+    /// strings cut, since the file (or the browser's shared localStorage) may
+    /// have been edited by something other than this game.
     pub fn from_json(s: &str) -> Option<Self> {
         let mut p: Profile = serde_json::from_str(s).ok()?;
-        p.runs.truncate(MAX_RUNS);
+        p.runs.retain(|r| r.floor < FLOORS);
+        for r in &mut p.runs {
+            r.rank.truncate(r.rank.floor_char_boundary(32));
+            r.when.truncate(r.when.floor_char_boundary(16));
+        }
+        if p.runs.len() > MAX_RUNS {
+            p.runs.drain(..p.runs.len() - MAX_RUNS);
+        }
         Some(p)
     }
 }
@@ -141,20 +151,35 @@ pub fn default_path() -> std::path::PathBuf {
 }
 #[cfg(not(target_arch = "wasm32"))]
 pub fn load() -> Profile {
-    std::fs::read_to_string(default_path())
+    load_from(&default_path())
+}
+#[cfg(not(target_arch = "wasm32"))]
+pub fn load_from(path: &std::path::Path) -> Profile {
+    crate::save::read_bounded(path, 4_000_000)
         .ok()
         .and_then(|s| Profile::from_json(&s))
         .unwrap_or_default()
 }
 #[cfg(not(target_arch = "wasm32"))]
 pub fn store(p: &Profile) -> Result<(), String> {
-    let path = default_path();
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    }
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, p.to_json()).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, &path).map_err(|e| e.to_string())
+    store_to(p, &default_path())
+}
+/// Atomic replace through an unpredictable temporary file, synced before the
+/// rename, like a save: a crash cannot leave a half-written history behind.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn store_to(p: &Profile, path: &std::path::Path) -> Result<(), String> {
+    use std::io::Write;
+    let dir = path
+        .parent()
+        .filter(|d| !d.as_os_str().is_empty())
+        .unwrap_or(std::path::Path::new("."));
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let mut tmp = tempfile::NamedTempFile::new_in(dir).map_err(|e| e.to_string())?;
+    tmp.write_all(p.to_json().as_bytes())
+        .map_err(|e| e.to_string())?;
+    tmp.as_file().sync_all().map_err(|e| e.to_string())?;
+    tmp.persist(path).map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 // In the browser the profile lives in localStorage, through a tiny plugin in
@@ -227,6 +252,42 @@ mod tests {
         assert_eq!(again, p);
         assert!(again.headline(7).contains("TODAY'S SIGNAL"));
         assert!(Profile::from_json("not json").is_none());
+    }
+    #[test]
+    fn tampered_history_is_sanitised_not_trusted() {
+        let mut p = Profile::default();
+        let mut g = Game::new(1);
+        g.hp = 0;
+        g.outcome = Outcome::Dead;
+        p.record(&g, "2026-01-01");
+        let mut v: serde_json::Value = serde_json::from_str(&p.to_json()).unwrap();
+        v["runs"][0]["floor"] = serde_json::json!(usize::MAX);
+        assert!(Profile::from_json(&v.to_string()).unwrap().runs.is_empty());
+        let mut v: serde_json::Value = serde_json::from_str(&p.to_json()).unwrap();
+        v["runs"][0]["rank"] = serde_json::json!("x".repeat(10_000));
+        let back = Profile::from_json(&v.to_string()).unwrap();
+        assert_eq!(back.runs[0].rank.len(), 32);
+        assert!(back.runs[0].line().len() < 200);
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn desktop_history_round_trips_and_a_corrupt_file_is_ignored() {
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("nested").join("profile.json");
+        let mut p = Profile::default();
+        let mut g = Game::new(9);
+        g.hp = 0;
+        g.outcome = Outcome::Dead;
+        p.record(&g, "2026-10-23");
+        store_to(&p, &path).unwrap();
+        assert_eq!(load_from(&path), p);
+        assert!(!path.with_extension("json.tmp").exists());
+        std::fs::write(&path, "{\"runs\": [tru").unwrap();
+        assert_eq!(load_from(&path), Profile::default());
+        assert_eq!(
+            load_from(&d.path().join("missing.json")),
+            Profile::default()
+        );
     }
     #[test]
     fn history_is_bounded() {

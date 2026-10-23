@@ -1,7 +1,7 @@
 //! What outlives a run: a history of finished expeditions, kept beside the
 //! save on desktop and in the browser's local storage in the demo. It never
 //! feeds back into the rules; it is a record, not a progression system.
-use crate::core::{Difficulty, Game, Outcome, Signal, FLOORS, RECORDS};
+use crate::core::{Difficulty, FLOORS, Game, Outcome, RECORDS, Signal};
 use serde::{Deserialize, Serialize};
 
 /// Seeds from here up are daily signals: seed = DAILY_BASE + days since 1970.
@@ -162,7 +162,7 @@ pub fn store(p: &Profile) -> Result<(), String> {
 // is blocked the demo simply forgets between visits.
 #[cfg(target_arch = "wasm32")]
 #[link(wasm_import_module = "env")]
-extern "C" {
+unsafe extern "C" {
     /// Byte length of the stored profile, or 0 when there is none.
     fn last_signal_store_len() -> u32;
     /// Copy up to `cap` bytes of the stored profile to `ptr`; returns bytes copied.
@@ -171,7 +171,7 @@ extern "C" {
 }
 /// gl.js checks this against the plugin's `version` in web/storage.js.
 #[cfg(target_arch = "wasm32")]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "C" fn last_signal_storage_crate_version() -> u32 {
     1
 }

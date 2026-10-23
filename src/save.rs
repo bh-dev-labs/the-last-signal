@@ -167,9 +167,10 @@ mod tests {
         g.outcome = crate::core::Outcome::Dead;
         let p = write_morgue(&g, &d.path().join("save.json"), "2026-09-22").unwrap();
         let text = std::fs::read_to_string(&p).unwrap();
-        assert!(p
-            .to_string_lossy()
-            .contains("morgue/2026-09-22-seed3-turn1.txt"));
+        assert!(
+            p.to_string_lossy()
+                .contains("morgue/2026-09-22-seed3-turn1.txt")
+        );
         assert!(text.starts_with("THE LAST SIGNAL  |  seed 3"));
         assert!(text.contains("Surface lift reached"));
     }

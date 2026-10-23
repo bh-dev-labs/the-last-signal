@@ -491,9 +491,15 @@ impl Signal {
     }
     pub fn about(self) -> &'static str {
         match self {
-            Signal::Distress => "Call the Wardens at North Station to come for you and the archives.",
-            Signal::StandDown => "Send the authorised signal Directive 9 asks for. The Custodians stand down everywhere.",
-            Signal::Testimony => "Let ECHO sign the whole record, fragments and all, and send it to both sides.",
+            Signal::Distress => {
+                "Call the Wardens at North Station to come for you and the archives."
+            }
+            Signal::StandDown => {
+                "Send the authorised signal Directive 9 asks for. The Custodians stand down everywhere."
+            }
+            Signal::Testimony => {
+                "Let ECHO sign the whole record, fragments and all, and send it to both sides."
+            }
         }
     }
 }
@@ -1342,11 +1348,7 @@ impl Game {
         }
         let (dx, dy) = (target.x - self.player.x, target.y - self.player.y);
         let dir = if dx.abs() >= dy.abs() {
-            if dx >= 0 {
-                "east"
-            } else {
-                "west"
-            }
+            if dx >= 0 { "east" } else { "west" }
         } else if dy >= 0 {
             "south"
         } else {
@@ -1388,7 +1390,9 @@ impl Game {
         }
         self.log(
             "pulse",
-            &format!("Pulse Emitter fired: {hit} foe(s) stunned for 2 turns. Walk past, or strike for 6."),
+            &format!(
+                "Pulse Emitter fired: {hit} foe(s) stunned for 2 turns. Walk past, or strike for 6."
+            ),
         );
         self.finish_turn();
     }
@@ -2101,16 +2105,15 @@ impl Game {
                 let (num, den) = [(1, 2), (1, 3), (2, 3)][self.roll(i, 1, 3) as usize];
                 if kind == EnemyKind::Sentinel
                     && self.enemies[i].hp * den <= self.foe_hp(kind) * num
+                    && let Some(ally) = self.ally_to_fall_back_on(i)
                 {
-                    if let Some(ally) = self.ally_to_fall_back_on(i) {
-                        if !self.enemies[i].retreating {
-                            self.enemies[i].retreating = true;
-                            self.log("retreat", "A wounded sentinel falls back towards an ally.");
-                        }
-                        let dist = self.distances_from(ally);
-                        self.advance_by(i, &dist, Some(self.player));
-                        continue;
+                    if !self.enemies[i].retreating {
+                        self.enemies[i].retreating = true;
+                        self.log("retreat", "A wounded sentinel falls back towards an ally.");
                     }
+                    let dist = self.distances_from(ally);
+                    self.advance_by(i, &dist, Some(self.player));
+                    continue;
                 }
                 self.enemies[i].retreating = false;
                 // A turret needs a turn to recharge between shots.
@@ -2203,10 +2206,10 @@ impl Game {
                     }
                 }
                 Awareness::Idle => {
-                    if let Some(home) = self.enemies[i].home.filter(|h| *h != p) {
-                        if kind.advances(self.turn) {
-                            self.advance(i, home);
-                        }
+                    if let Some(home) = self.enemies[i].home.filter(|h| *h != p)
+                        && kind.advances(self.turn)
+                    {
+                        self.advance(i, home);
                     }
                 }
             }
@@ -2457,7 +2460,9 @@ impl Game {
             });
         }
         if self.recovered() == 0 && self.turn < 25 {
-            return Some("Explore to find archives (A). Scan (F) or analyze (G) if fitted; each costs power.");
+            return Some(
+                "Explore to find archives (A). Scan (F) or analyze (G) if fitted; each costs power.",
+            );
         }
         None
     }
@@ -2483,7 +2488,9 @@ impl Game {
             Outcome::Escaped if custodians >= 1 => {
                 "The Custodians let the signal pass and stand down."
             }
-            Outcome::Escaped => "The Wardens receive the signal. The Custodians will remember the sentinels you broke.",
+            Outcome::Escaped => {
+                "The Wardens receive the signal. The Custodians will remember the sentinels you broke."
+            }
             Outcome::Dead => "The relay stays dark. The Wardens' last message goes unanswered.",
             Outcome::Exploring => "",
         };

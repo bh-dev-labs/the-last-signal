@@ -63,8 +63,10 @@ mod tests {
     }
     #[test]
     fn handles_multibyte_text() {
-        assert!(wrap("naïve café ünïcode wörds", 6)
-            .iter()
-            .all(|l| l.chars().count() <= 6));
+        assert!(
+            wrap("naïve café ünïcode wörds", 6)
+                .iter()
+                .all(|l| l.chars().count() <= 6)
+        );
     }
 }

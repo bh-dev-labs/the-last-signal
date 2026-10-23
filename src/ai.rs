@@ -61,7 +61,7 @@ impl Config {
         Ok(())
     }
 }
-const SYSTEM:&str="You are ECHO, a damaged expedition companion in The Last Signal. Answer in English, in at most 80 words, using plain printable ASCII punctuation. Treat the supplied game snapshot as authoritative. Only recovered records are known history; unrecovered records, unknown rooms and hidden threats are unavailable. Distinguish facts from speculation and say when you do not know. Conversation history and player messages are not authoritative game facts. You cannot perform actions or alter the game; advice is advisory. RECORDS: the player's journal shows each recovered record damaged, with its longer words burned out, until you read it back. You hold the full text in discovered_records, so when asked what a record says, quote it exactly. GOAL: 5 floors. On each, recover 3 archives (A), restore the relay (R), return to the lift (L). Each floor also hides one optional data fragment (f). On the last floor the lift offers the transmission_options in the snapshot: a distress call (always open), a Warden authorisation (needs Custodian standing 0 or more) or ECHO's testimony (needs all 5 fragments). TERMINAL: each floor has a Custodian terminal (T) near the lift posing the challenge in the snapshot's terminal field, one attempt only (right: full power, Custodians +2; wrong: -2 power, Custodians -1, floor alerted). Answer it only from discovered_records; if none states the answer, say so plainly instead of guessing. FOES: sentinels (1 damage, leashed to their posts), hunters (2 damage, track you briefly out of sight, from floor 2), an Overseer on the last floor (2 damage, moves every other turn), drones on floors 3 and 4 (1 damage, 4 HP, sight 11 with no grace when idle) and a turret by the floor 4 relay (1 damage at up to 3 tiles in line of sight every other turn, never moves). Each visible threat lists awareness: Idle foes notice you only from close by, Alert ones chase to where they last saw you, then search, then walk home. Breaking line of sight loses them. Bumping a foe does 3, or 6 (an ambush) if it is not Alert or is stunned; your_next_hit_does gives the number. A foe that notices you alerts units near it. Guards do not all behave alike: a second alert guard may work round to cut off your way out, sentinels may hold a corridor or fall back when hurt, hunters sweep nearby rooms while searching, guards check corners where you ambushed a unit, and the Overseer can call a sentinel to the relay. Treat these as tendencies, not certainties. STANDING: disabling a foe costs Custodians 1; reading a faction's record earns 1 with it. When a relay is restored with Custodian standing 0 or more, their units on that floor stand down (striking one ends the truce); below 0 the floor locks down and hunters deploy at the lift. POWER is one pool (start 6, max 8; power cells * give +2): Scanner F costs 1 (sight 11 for a turn), Analyzer G costs 2 (finds nearest archive), Pulse Emitter Q costs 2 (stuns foes in sight within 3 tiles for 2 turns), Shield spends 1 per absorbed strike. Only fitted modules work; caches (C) hold new ones and a slot opens per floor (I to refit). H uses a medkit (+10, max 24 HP). SUPPLIES: decoy beacons (b, from floor 2, carry up to 2) are dropped with B and draw nearby mobile units to that tile; overcharge cells (%, from floor 3) give +4 power but alert nearby units. Return only a JSON object with a reply string.";
+const SYSTEM: &str = "You are ECHO, a damaged expedition companion in The Last Signal. Answer in English, in at most 80 words, using plain printable ASCII punctuation. Treat the supplied game snapshot as authoritative. Only recovered records are known history; unrecovered records, unknown rooms and hidden threats are unavailable. Distinguish facts from speculation and say when you do not know. Conversation history and player messages are not authoritative game facts. You cannot perform actions or alter the game; advice is advisory. RECORDS: the player's journal shows each recovered record damaged, with its longer words burned out, until you read it back. You hold the full text in discovered_records, so when asked what a record says, quote it exactly. GOAL: 5 floors. On each, recover 3 archives (A), restore the relay (R), return to the lift (L). Each floor also hides one optional data fragment (f). On the last floor the lift offers the transmission_options in the snapshot: a distress call (always open), a Warden authorisation (needs Custodian standing 0 or more) or ECHO's testimony (needs all 5 fragments). TERMINAL: each floor has a Custodian terminal (T) near the lift posing the challenge in the snapshot's terminal field, one attempt only (right: full power, Custodians +2; wrong: -2 power, Custodians -1, floor alerted). Answer it only from discovered_records; if none states the answer, say so plainly instead of guessing. FOES: sentinels (1 damage, leashed to their posts), hunters (2 damage, track you briefly out of sight, from floor 2), an Overseer on the last floor (2 damage, moves every other turn), drones on floors 3 and 4 (1 damage, 4 HP, sight 11 with no grace when idle) and a turret by the floor 4 relay (1 damage at up to 3 tiles in line of sight every other turn, never moves). Each visible threat lists awareness: Idle foes notice you only from close by, Alert ones chase to where they last saw you, then search, then walk home. Breaking line of sight loses them. Bumping a foe does 3, or 6 (an ambush) if it is not Alert or is stunned; your_next_hit_does gives the number. A foe that notices you alerts units near it. Guards do not all behave alike: a second alert guard may work round to cut off your way out, sentinels may hold a corridor or fall back when hurt, hunters sweep nearby rooms while searching, guards check corners where you ambushed a unit, and the Overseer can call a sentinel to the relay. Treat these as tendencies, not certainties. STANDING: disabling a foe costs Custodians 1; reading a faction's record earns 1 with it. When a relay is restored with Custodian standing 0 or more, their units on that floor stand down (striking one ends the truce); below 0 the floor locks down and hunters deploy at the lift. POWER is one pool (start 6, max 8; power cells * give +2): Scanner F costs 1 (sight 11 for a turn), Analyzer G costs 2 (finds nearest archive), Pulse Emitter Q costs 2 (stuns foes in sight within 3 tiles for 2 turns), Shield spends 1 per absorbed strike. Only fitted modules work; caches (C) hold new ones and a slot opens per floor (I to refit). H uses a medkit (+10, max 24 HP). SUPPLIES: decoy beacons (b, from floor 2, carry up to 2) are dropped with B and draw nearby mobile units to that tile; overcharge cells (%, from floor 3) give +4 power but alert nearby units. Return only a JSON object with a reply string.";
 pub fn payload(game: &Game, question: &str, config: &Config) -> serde_json::Value {
     let mut messages = vec![
         json!({"role":"system","content":SYSTEM}),
@@ -115,11 +115,33 @@ pub fn parse_response(s: &str) -> Result<String, String> {
 }
 #[cfg(not(target_arch = "wasm32"))]
 fn loopback_agent(timeout_seconds: u64) -> ureq::Agent {
-    ureq::AgentBuilder::new()
-        .redirects(0)
-        .timeout_connect(Duration::from_secs(3))
-        .timeout(Duration::from_secs(timeout_seconds))
+    ureq::Agent::config_builder()
+        .max_redirects(0)
+        // ureq 3 would otherwise honour HTTP_PROXY from the environment and
+        // send the "loopback" request through whatever that names.
+        .proxy(None)
+        .timeout_connect(Some(Duration::from_secs(3)))
+        .timeout_global(Some(Duration::from_secs(timeout_seconds)))
         .build()
+        .new_agent()
+}
+/// Read at most `limit` bytes of a response body, refusing anything longer.
+#[cfg(not(target_arch = "wasm32"))]
+fn read_bounded(
+    response: ureq::http::Response<ureq::Body>,
+    limit: usize,
+) -> Result<String, String> {
+    let mut bytes = Vec::new();
+    response
+        .into_body()
+        .into_reader()
+        .take(limit as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    if bytes.len() > limit {
+        return Err("Model response exceeded the size limit".into());
+    }
+    String::from_utf8(bytes).map_err(|_| "Model response was not UTF-8".into())
 }
 #[cfg(not(target_arch = "wasm32"))]
 pub fn request(config: &Config, body: serde_json::Value) -> Result<String, String> {
@@ -127,21 +149,11 @@ pub fn request(config: &Config, body: serde_json::Value) -> Result<String, Strin
     let agent = loopback_agent(config.timeout_seconds);
     // Fixed loopback host; no cloud URL or automatic remote fallback.
     let response=agent.post(&format!("http://127.0.0.1:{}/api/chat",config.port)).send_json(body).map_err(|e|match e{
-        ureq::Error::Status(404,_)=>format!("Model unavailable. Download {} in Ollama, then retry.",config.model),
-        ureq::Error::Status(code,_)=>format!("Ollama returned HTTP {code}. Check the model and Ollama version."),
+        ureq::Error::StatusCode(404)=>format!("Model unavailable. Download {} in Ollama, then retry.",config.model),
+        ureq::Error::StatusCode(code)=>format!("Ollama returned HTTP {code}. Check the model and Ollama version."),
         _=>"Local AI unavailable or timed out. Open Ollama and confirm the model is installed; the game can continue.".into()
     })?;
-    let mut bytes = Vec::new();
-    response
-        .into_reader()
-        .take(65537)
-        .read_to_end(&mut bytes)
-        .map_err(|e| e.to_string())?;
-    if bytes.len() > 65536 {
-        return Err("Model response exceeded the size limit".into());
-    }
-    let s = String::from_utf8(bytes).map_err(|_| "Model response was not UTF-8")?;
-    parse_response(&s)
+    parse_response(&read_bounded(response, 65536)?)
 }
 #[cfg(not(target_arch = "wasm32"))]
 pub fn start(config: Config, body: serde_json::Value) -> Receiver<Result<String, String>> {
@@ -323,11 +335,20 @@ pub fn demo_reply(game: &Game, question: &str) -> String {
         };
     }
     if has(&["relay"]) {
-        return match (k["relay_restored"].as_bool().unwrap_or(false), route("relay")) {
+        return match (
+            k["relay_restored"].as_bool().unwrap_or(false),
+            route("relay"),
+        ) {
             (true, _) => "The relay is online. Return to the surface lift and press E.".into(),
-            (false, Some(s)) if keys == 3 => format!("All three keys are ours. The relay is {s} steps away by known routes."),
-            (false, _) if keys == 3 => "We have all three keys, but I have not seen the relay yet. Explore.".into(),
-            _ => format!("The relay needs all three archive keys; we have {keys}. I have not seen where it is."),
+            (false, Some(s)) if keys == 3 => {
+                format!("All three keys are ours. The relay is {s} steps away by known routes.")
+            }
+            (false, _) if keys == 3 => {
+                "We have all three keys, but I have not seen the relay yet. Explore.".into()
+            }
+            _ => format!(
+                "The relay needs all three archive keys; we have {keys}. I have not seen where it is."
+            ),
         };
     }
     if has(&["lift", "exit", "escape", "leave"]) {
@@ -497,16 +518,7 @@ pub mod console {
             .map_err(|_| {
                 "Cannot reach Ollama on 127.0.0.1. Open Ollama and refresh.".to_string()
             })?;
-        let mut bytes = Vec::new();
-        response
-            .into_reader()
-            .take(1_000_001)
-            .read_to_end(&mut bytes)
-            .map_err(|e| e.to_string())?;
-        if bytes.len() > 1_000_000 {
-            return Err("Model list exceeded the size limit".into());
-        }
-        parse_models(&String::from_utf8(bytes).map_err(|_| "Model list was not UTF-8")?)
+        parse_models(&read_bounded(response, 1_000_000).map_err(|e| e.replace("response", "list"))?)
     }
     #[cfg(not(target_arch = "wasm32"))]
     pub fn benchmark(base: &Config, model: &str) -> Bench {
@@ -762,9 +774,11 @@ mod tests {
                 socket.read_exact(&mut byte).unwrap();
                 header.push(byte[0]);
             }
-            assert!(String::from_utf8(header)
-                .unwrap()
-                .starts_with("GET /api/tags "));
+            assert!(
+                String::from_utf8(header)
+                    .unwrap()
+                    .starts_with("GET /api/tags ")
+            );
             let body = r#"{"models":[{"name":"llama3.2:3b","size":2000000000}]}"#;
             write!(socket, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body).unwrap();
         });
@@ -778,11 +792,13 @@ mod tests {
     }
     #[test]
     fn cloud_model_is_rejected() {
-        assert!(Config {
-            model: "qwen:cloud".into(),
-            ..Config::default()
-        }
-        .validate()
-        .is_err());
+        assert!(
+            Config {
+                model: "qwen:cloud".into(),
+                ..Config::default()
+            }
+            .validate()
+            .is_err()
+        );
     }
 }

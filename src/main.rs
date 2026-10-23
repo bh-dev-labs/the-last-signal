@@ -8,9 +8,9 @@ use std::{
 use the_last_signal::{
     ai,
     core::{
-        Awareness, Difficulty, EnemyKind, Faction, Game, Module, Outcome, PickupKind, Pos, Signal,
-        TerminalState, Tile, ANALYZE_COST, CHALLENGES, FLOORS, FLOOR_NAMES, FRAGMENT_BASE, HEIGHT,
-        PULSE_COST, RECORD_AUTHORS, SCAN_COST, WIDTH,
+        ANALYZE_COST, Awareness, CHALLENGES, Difficulty, EnemyKind, FLOOR_NAMES, FLOORS,
+        FRAGMENT_BASE, Faction, Game, HEIGHT, Module, Outcome, PULSE_COST, PickupKind, Pos,
+        RECORD_AUTHORS, SCAN_COST, Signal, TerminalState, Tile, WIDTH,
     },
     profile, save,
 };
@@ -983,21 +983,22 @@ async fn main() {
                         }
                     }
                 }
-                if is_mouse_button_pressed(MouseButton::Left) && g.outcome == Outcome::Exploring {
-                    if let Some(t) = map_tile(vp).filter(|t| *t != g.player) {
-                        match g.known_route(t) {
-                            Some(route)
-                                if !g.enemies.iter().any(|e| g.can_see(e.pos) && !e.passive) =>
-                            {
-                                travel = route[1..].to_vec();
-                                exploring = false;
-                            }
-                            Some(_) => status = "Not with a foe in sight.".into(),
-                            None if g.discovered(t) && g.floor(t) => {
-                                status = "No known way there yet.".into()
-                            }
-                            None => {}
+                if is_mouse_button_pressed(MouseButton::Left)
+                    && g.outcome == Outcome::Exploring
+                    && let Some(t) = map_tile(vp).filter(|t| *t != g.player)
+                {
+                    match g.known_route(t) {
+                        Some(route)
+                            if !g.enemies.iter().any(|e| g.can_see(e.pos) && !e.passive) =>
+                        {
+                            travel = route[1..].to_vec();
+                            exploring = false;
                         }
+                        Some(_) => status = "Not with a foe in sight.".into(),
+                        None if g.discovered(t) && g.floor(t) => {
+                            status = "No known way there yet.".into()
+                        }
+                        None => {}
                     }
                 }
                 if is_key_pressed(KeyCode::Up) || is_key_pressed(KeyCode::W) {
@@ -1141,8 +1142,24 @@ async fn main() {
                         18.,
                         TEAL,
                     );
-                    wrapped("The complex is silent. On each of five floors, recover three archive keys, restore the relay, and take the lift down. Transmit the last signal from the vault.",217.,270.,76,22.,LIGHT,4);
-                    wrapped("The archives are failing: records come out damaged, and only ECHO, your companion, can read them back. Ask it what they say, how to answer the Custodian terminals, and which way to go. With Ollama it is a real local model; without it, a built-in script answers.",217.,377.,88,18.,MUTED,4);
+                    wrapped(
+                        "The complex is silent. On each of five floors, recover three archive keys, restore the relay, and take the lift down. Transmit the last signal from the vault.",
+                        217.,
+                        270.,
+                        76,
+                        22.,
+                        LIGHT,
+                        4,
+                    );
+                    wrapped(
+                        "The archives are failing: records come out damaged, and only ECHO, your companion, can read them back. Ask it what they say, how to answer the Custodian terminals, and which way to go. With Ollama it is a real local model; without it, a built-in script answers.",
+                        217.,
+                        377.,
+                        88,
+                        18.,
+                        MUTED,
+                        4,
+                    );
                     text(
                         "E interact   H medkit   F scan  G analyze  Q pulse   I equip   J evidence",
                         217.,
@@ -1551,7 +1568,15 @@ async fn main() {
                 }
                 Screen::NewConfirm => {
                     text("START A NEW EXPEDITION?", 217., 190., 32., LIGHT);
-                    wrapped("Unsaved progress in this window will be replaced. Your existing save file stays unchanged until you press F5.",217.,240.,77,19.,MUTED,2);
+                    wrapped(
+                        "Unsaved progress in this window will be replaced. Your existing save file stays unchanged until you press F5.",
+                        217.,
+                        240.,
+                        77,
+                        19.,
+                        MUTED,
+                        2,
+                    );
                     text("DIFFICULTY", 217., 312., 16., MUTED);
                     for (i, d) in Difficulty::ALL.iter().enumerate() {
                         let r = Rect::new(217. + i as f32 * 183., 322., 170., 34.);
@@ -1592,7 +1617,15 @@ async fn main() {
                             "Daily signal: everyone gets this same complex today. Compare scores.",
                         );
                     }
-                    wrapped("Daily signal: one shared seed per day, the same complex for everyone. Your score is shown when the run ends.", 469., 503., 70, 16., MUTED, 2);
+                    wrapped(
+                        "Daily signal: one shared seed per day, the same complex for everyone. Your score is shown when the run ends.",
+                        469.,
+                        503.,
+                        70,
+                        16.,
+                        MUTED,
+                        2,
+                    );
                     // A typed seed: replay a run you liked, or one a friend named.
                     let field = Rect::new(217., 545., 230., 42.);
                     draw_rectangle(field.x, field.y, field.w, field.h, INK);
@@ -1794,7 +1827,15 @@ async fn main() {
                 Screen::Transmit => {
                     text("THE VAULT LIFT", 217., 185., 34., LIGHT);
                     text("CHOOSE THE LAST SIGNAL", 217., 216., 17., TEAL);
-                    wrapped("The relay will carry one transmission. What you found and how you treated the Custodians decide what you can send. Ask ECHO if you are unsure: it knows these options.", 217., 250., 92, 17., MUTED, 3);
+                    wrapped(
+                        "The relay will carry one transmission. What you found and how you treated the Custodians decide what you can send. Ask ECHO if you are unsure: it knows these options.",
+                        217.,
+                        250.,
+                        92,
+                        17.,
+                        MUTED,
+                        3,
+                    );
                     let mut pick = None;
                     for (i, sig) in Signal::ALL.iter().enumerate() {
                         let y = 330. + i as f32 * 88.;
@@ -1834,7 +1875,15 @@ async fn main() {
                         CORAL,
                     );
                     wrapped(c.question, 217., 270., 80, 24., AMBER, 2);
-                    wrapped("Accepted: power recharged to full, Custodians +2. Rejected: it drains 2 power, locks and alerts the floor, Custodians -1. The answer is written in one of this floor's records. Yours are damaged: ECHO can read them back to you.", 217., 340., 92, 17., MUTED, 4);
+                    wrapped(
+                        "Accepted: power recharged to full, Custodians +2. Rejected: it drains 2 power, locks and alerts the floor, Custodians -1. The answer is written in one of this floor's records. Yours are damaged: ECHO can read them back to you.",
+                        217.,
+                        340.,
+                        92,
+                        17.,
+                        MUTED,
+                        4,
+                    );
                     let mut pick = None;
                     for (i, o) in c.options.iter().enumerate() {
                         if button(

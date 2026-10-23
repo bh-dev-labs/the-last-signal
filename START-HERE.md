@@ -7,7 +7,7 @@ This ZIP contains the source project. It does not contain a Windows executable, 
 1. Download rustup from https://rustup.rs/ . Use the default Windows MSVC toolchain.
 2. If prompted for Microsoft build tools, install Visual Studio Build Tools with **Desktop development with C++**, including the Windows SDK. https://visualstudio.microsoft.com/visual-cpp-build-tools/
 3. Close and reopen your terminal so it picks up PATH changes.
-4. Check `cargo --version`. This project pins Rust 1.98.1 through rust-toolchain.toml; rustup downloads it when first building the project if needed.
+4. Check `cargo --version`. This project pins Rust 1.99.1 through rust-toolchain.toml; rustup downloads it when first building the project if needed.
 
 You do not need SDL2: this new implementation uses Macroquad rather than the reference games' renderers.
 

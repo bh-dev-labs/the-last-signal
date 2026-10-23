@@ -1,5 +1,5 @@
 use std::collections::{HashMap, VecDeque};
-use the_last_signal::core::{Game, Outcome, Pos, FLOORS, FRAGMENT_BASE};
+use the_last_signal::core::{FLOORS, FRAGMENT_BASE, Game, Outcome, Pos};
 
 // A test-only omniscient route planner verifies that generated expeditions
 // are finishable through the real action API. Never used in model context.

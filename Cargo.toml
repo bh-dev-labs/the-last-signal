@@ -20,3 +20,9 @@ tempfile = "3"
 lto = true
 codegen-units = 1
 strip = true
+
+# The browser demo: the same build tuned for download size. Every hot path is
+# microseconds, so "z" costs nothing a player can see.
+[profile.web]
+inherits = "release"
+opt-level = "z"

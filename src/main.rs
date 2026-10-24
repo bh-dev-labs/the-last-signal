@@ -698,7 +698,7 @@ async fn main() {
         if g.events.len() < events_seen || g.events.len() > events_seen + 8 {
             events_seen = g.events.len();
         }
-        for e in &g.events[events_seen..] {
+        for e in g.events.range(events_seen..) {
             let float = match e.kind.as_str() {
                 "damage" => {
                     hurt_at = now;
@@ -1104,6 +1104,10 @@ async fn main() {
             match ai::Config::load() {
                 Ok(c) => {
                     ai_config = c;
+                    // The payload is built before the question joins the
+                    // history, so the model does not see it twice. The browser
+                    // demo never builds it.
+                    #[cfg(not(target_arch = "wasm32"))]
                     let body = ai::payload(&g, prompt.trim(), &ai_config);
                     g.add_chat("user", prompt.trim());
                     overlay = route_target(&g, prompt.trim()).map(|t| (t, g.floor));
@@ -1111,10 +1115,7 @@ async fn main() {
                     #[cfg(not(target_arch = "wasm32"))]
                     let rx = ai::start(ai_config.clone(), body);
                     #[cfg(target_arch = "wasm32")]
-                    let rx = {
-                        let _ = body;
-                        ai::start_demo(&g, prompt.trim())
-                    };
+                    let rx = ai::start_demo(&g, prompt.trim());
                     pending = Some(Pending {
                         rx,
                         question: prompt.trim().to_string(),
@@ -1557,7 +1558,7 @@ async fn main() {
                         );
                         text(m.effect(), 370., y + 42., 16., MUTED);
                     }
-                    if let Some(e) = g.events.last() {
+                    if let Some(e) = g.events.back() {
                         wrapped(&e.text, 217., 562., 96, 16., AMBER, 1);
                     }
                     if button("DONE / ESC", Rect::new(217., 603., 200., 40.), true)

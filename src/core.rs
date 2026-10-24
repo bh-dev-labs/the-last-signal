@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 
 pub const WIDTH: i32 = 44;
 pub const HEIGHT: i32 = 28;
@@ -618,7 +618,7 @@ pub struct Game {
     pub turn: u32,
     pub restored: bool,
     pub outcome: Outcome,
-    pub events: Vec<Event>,
+    pub events: VecDeque<Event>,
     pub chat: Vec<Chat>,
     // Added after save version 1; defaults keep old saves loadable.
     #[serde(default = "default_loadout")]
@@ -720,7 +720,7 @@ impl Game {
             turn: 0,
             restored: false,
             outcome: Outcome::Exploring,
-            events: vec![],
+            events: VecDeque::new(),
             chat: vec![],
             loadout: fitted.clone(),
             owned: fitted,
@@ -1024,13 +1024,13 @@ impl Game {
         }
     }
     pub fn log(&mut self, kind: &str, text: &str) {
-        self.events.push(Event {
+        self.events.push_back(Event {
             turn: self.turn,
             kind: kind.into(),
             text: text.chars().take(MAX_EVENT_TEXT).collect(),
         });
-        if self.events.len() > 2000 {
-            self.events.drain(..self.events.len() - 2000);
+        while self.events.len() > 2000 {
+            self.events.pop_front();
         }
     }
     pub fn add_chat(&mut self, role: &str, text: &str) {
@@ -2225,32 +2225,57 @@ impl Game {
     }
     /// Shortest path over discovered walkable tiles only. `None` when the
     /// target is undiscovered or not connected through the known map.
-    pub fn known_route(&self, target: Pos) -> Option<Vec<Pos>> {
+    /// Breadth-first parents over the known map: for each tile, the index of
+    /// the tile it was reached from, or `u16::MAX` when it cannot be reached
+    /// from the player over discovered floor. One flood fill serves every
+    /// route query made this turn.
+    pub fn known_prev(&self) -> Vec<u16> {
+        let n = (WIDTH * HEIGHT) as usize;
+        let mut prev = vec![u16::MAX; n];
+        let Some(start) = Self::index(self.player) else {
+            return prev;
+        };
+        prev[start] = start as u16;
+        let mut queue = std::collections::VecDeque::from([self.player]);
+        while let Some(p) = queue.pop_front() {
+            let from = Self::index(p).unwrap_or(0) as u16;
+            for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                let q = p.offset(dx, dy);
+                if let Some(i) = Self::index(q)
+                    && self.tiles[i] == Tile::Floor
+                    && self.seen[i]
+                    && prev[i] == u16::MAX
+                {
+                    prev[i] = from;
+                    queue.push_back(q);
+                }
+            }
+        }
+        prev
+    }
+    /// The route from the player to `target` along a `known_prev` fill, player
+    /// first, target last; `None` when the target is unknown or unreachable.
+    pub fn route_from(&self, prev: &[u16], target: Pos) -> Option<Vec<Pos>> {
         if !self.discovered(target) || !self.floor(target) {
             return None;
         }
-        let mut previous = std::collections::HashMap::from([(self.player, self.player)]);
-        let mut queue = std::collections::VecDeque::from([self.player]);
-        while let Some(p) = queue.pop_front() {
-            if p == target {
-                let mut path = vec![p];
-                let mut cur = p;
-                while cur != self.player {
-                    cur = previous[&cur];
-                    path.push(cur);
-                }
-                path.reverse();
-                return Some(path);
-            }
-            for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
-                let n = p.offset(dx, dy);
-                if self.floor(n) && self.discovered(n) && !previous.contains_key(&n) {
-                    previous.insert(n, p);
-                    queue.push_back(n);
-                }
-            }
+        let mut i = Self::index(target)?;
+        if prev[i] == u16::MAX {
+            return None;
         }
-        None
+        let mut path = vec![target];
+        while prev[i] as usize != i {
+            i = prev[i] as usize;
+            path.push(Pos {
+                x: i as i32 % WIDTH,
+                y: i as i32 / WIDTH,
+            });
+        }
+        path.reverse();
+        Some(path)
+    }
+    pub fn known_route(&self, target: Pos) -> Option<Vec<Pos>> {
+        self.route_from(&self.known_prev(), target)
     }
     /// What the player can tell about a tile by looking at it: only discovered
     /// tiles, and only foes in sight. `None` for plain floor and unknown tiles.
@@ -2366,7 +2391,10 @@ impl Game {
         {
             return None;
         }
-        let mut seen = HashSet::from([self.player]);
+        let mut visited = vec![false; (WIDTH * HEIGHT) as usize];
+        if let Some(i) = Self::index(self.player) {
+            visited[i] = true;
+        }
         let mut queue = std::collections::VecDeque::from([self.player]);
         while let Some(p) = queue.pop_front() {
             let loose = [(1, 0), (-1, 0), (0, 1), (0, -1)]
@@ -2377,11 +2405,13 @@ impl Game {
             }
             for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
                 let n = p.offset(dx, dy);
-                if self.floor(n)
-                    && self.discovered(n)
+                if let Some(i) = Self::index(n)
+                    && self.tiles[i] == Tile::Floor
+                    && self.seen[i]
+                    && !visited[i]
                     && !self.enemies.iter().any(|e| e.pos == n)
-                    && seen.insert(n)
                 {
+                    visited[i] = true;
                     queue.push_back(n);
                 }
             }
@@ -2602,10 +2632,11 @@ impl Game {
                 .filter(|a| !a.recovered && self.discovered(a.pos))
                 .map(|a| ("archive", a.pos)),
         );
+        let prev = self.known_prev();
         let routes: Vec<_> = targets
             .into_iter()
             .map(|(kind, pos)| {
-                let steps = self.known_route(pos).map(|r| r.len() - 1);
+                let steps = self.route_from(&prev, pos).map(|r| r.len() - 1);
                 serde_json::json!({"target":kind,"position":pos,"steps":steps,"as_of_turn":self.turn})
             })
             .collect();

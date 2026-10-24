@@ -67,15 +67,7 @@ pub fn payload(game: &Game, question: &str, config: &Config) -> serde_json::Valu
         json!({"role":"system","content":SYSTEM}),
         json!({"role":"system","content":format!("Authoritative discovered game snapshot: {}",game.knowledge())}),
     ];
-    for c in game
-        .chat
-        .iter()
-        .rev()
-        .take(8)
-        .collect::<Vec<_>>()
-        .into_iter()
-        .rev()
-    {
+    for c in game.chat.iter().skip(game.chat.len().saturating_sub(8)) {
         messages
             .push(json!({"role":c.role,"content":c.content.chars().take(600).collect::<String>()}));
     }

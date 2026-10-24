@@ -21,6 +21,7 @@ jobs:
       - run: cargo test --locked --all-targets
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo clippy --locked --release --target wasm32-unknown-unknown -- -D warnings
+      - run: cargo build --locked --profile web --target wasm32-unknown-unknown
   audit:
     runs-on: ubuntu-latest
     timeout-minutes: 10

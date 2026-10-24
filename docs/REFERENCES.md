@@ -27,7 +27,7 @@ All three checked repositories identify their code as MIT-licensed. Their assets
 ## Actual dependencies and official documentation
 
 - Macroquad 0.4.16: https://docs.rs/macroquad/0.4.16/macroquad/
-- ureq 2.12.1: https://docs.rs/ureq/2.12.1/ureq/ — deliberately uses the reviewed 2.x HTTP API, with TLS and compression disabled because this client uses loopback HTTP only.
+- ureq 3.5.0: https://docs.rs/ureq/3.5.0/ureq/ — exact-pinned, with TLS and compression disabled because this client uses loopback HTTP only. The agent sets `proxy(None)` explicitly: ureq 3 otherwise honours `HTTP_PROXY` from the environment.
 - Serde: https://serde.rs/
 - serde_json: https://docs.rs/serde_json/
 - tempfile: https://docs.rs/tempfile/

@@ -32,16 +32,19 @@ impl Config {
     }
     #[cfg(not(target_arch = "wasm32"))]
     pub fn load() -> Result<Self, String> {
-        match std::fs::read_to_string("config.json") {
-            Ok(s) => {
-                let c: Self =
-                    serde_json::from_str(&s).map_err(|e| format!("Invalid config.json: {e}"))?;
-                c.validate()?;
-                Ok(c)
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
-            Err(e) => Err(e.to_string()),
+        Self::load_from(std::path::Path::new("config.json"))
+    }
+    /// A missing file means the defaults; anything over a few KB is refused
+    /// before it is read, since a real config is three short fields.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn load_from(path: &std::path::Path) -> Result<Self, String> {
+        if !path.exists() {
+            return Ok(Self::default());
         }
+        let s = crate::save::read_bounded(path, 4096)?;
+        let c: Self = serde_json::from_str(&s).map_err(|e| format!("Invalid config.json: {e}"))?;
+        c.validate()?;
+        Ok(c)
     }
     pub fn validate(&self) -> Result<(), String> {
         if self.port == 0
@@ -781,6 +784,22 @@ mod tests {
             console::list_models(1).is_err(),
             "closed port is a clean error"
         );
+    }
+    #[test]
+    fn config_is_defaulted_when_missing_and_refused_when_oversized() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("config.json");
+        assert_eq!(Config::load_from(&p).unwrap().port, 11434);
+        std::fs::write(&p, r#"{"model":"llama3.2:3b","port":1234}"#).unwrap();
+        let c = Config::load_from(&p).unwrap();
+        assert_eq!(
+            (c.model.as_str(), c.port, c.timeout_seconds),
+            ("llama3.2:3b", 1234, 90)
+        );
+        std::fs::write(&p, format!(r#"{{"model":"{}"}}"#, "a".repeat(5000))).unwrap();
+        assert!(Config::load_from(&p).unwrap_err().contains("exceeds"));
+        std::fs::write(&p, "{").unwrap();
+        assert!(Config::load_from(&p).unwrap_err().contains("Invalid"));
     }
     #[test]
     fn cloud_model_is_rejected() {

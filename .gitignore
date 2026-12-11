@@ -7,6 +7,8 @@ config.json
 *.save.json
 .env
 .env.*
+# Local agent tooling
+.codex/
 # OS / editor
 .DS_Store
 .idea/

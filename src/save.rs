@@ -8,6 +8,13 @@ struct Envelope {
     version: u32,
     game: Game,
 }
+/// The same envelope for writing, borrowing the game instead of cloning it.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Serialize)]
+struct EnvelopeRef<'a> {
+    version: u32,
+    game: &'a Game,
+}
 #[cfg(not(target_arch = "wasm32"))]
 pub fn default_path() -> PathBuf {
     if let Some(p) = std::env::var_os("LAST_SIGNAL_SAVE") {
@@ -33,15 +40,13 @@ pub fn write(game: &Game, path: &Path) -> Result<(), String> {
     std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     use std::io::Write;
     let mut tmp = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
-    serde_json::to_writer_pretty(
-        &mut tmp,
-        &Envelope {
-            version: 4,
-            game: game.clone(),
-        },
-    )
-    .map_err(|e| e.to_string())?;
-    tmp.flush().map_err(|e| e.to_string())?;
+    // Buffered: the serializer emits tens of thousands of tiny writes, each a
+    // system call on a bare file (a quarter of a second on a long run).
+    let mut out = std::io::BufWriter::new(&mut tmp);
+    serde_json::to_writer_pretty(&mut out, &EnvelopeRef { version: 4, game })
+        .map_err(|e| e.to_string())?;
+    out.flush().map_err(|e| e.to_string())?;
+    drop(out);
     tmp.as_file().sync_all().map_err(|e| e.to_string())?;
     tmp.persist(path).map_err(|e| e.to_string())?;
     Ok(())

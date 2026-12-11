@@ -668,14 +668,26 @@ pub struct Game {
     #[serde(default)]
     pub reinforcements: u32,
     /// Turns off the guards' seeded unpredictability, so tests can pin exact
-    /// behaviour. Never set in play.
-    #[serde(default)]
+    /// behaviour. Never set in play, and never read from a save.
+    #[serde(skip)]
     pub predictable: bool,
     #[serde(default)]
     pub difficulty: Difficulty,
     /// Decoy beacons carried.
     #[serde(default)]
     pub decoys: u32,
+    /// What was fitted when the run began: a replay starts from this, not from
+    /// whatever is fitted now. `None` in saves from before it was recorded.
+    #[serde(default)]
+    pub start_loadout: Option<Vec<Module>>,
+    /// Every event ever logged, including those the 2000-entry cap has since
+    /// dropped, so the UI can tell new events from old once the log is full.
+    #[serde(default)]
+    pub events_logged: u64,
+    /// Bumped on every chat message; a cheap "has the conversation changed"
+    /// key that still works once the 100-message cap holds the length fixed.
+    #[serde(skip)]
+    pub chat_rev: u64,
 }
 struct Rng(u64);
 impl Rng {
@@ -723,7 +735,7 @@ impl Game {
             events: VecDeque::new(),
             chat: vec![],
             loadout: fitted.clone(),
-            owned: fitted,
+            owned: fitted.clone(),
             actions: vec![],
             replayable: true,
             kills: 0,
@@ -741,6 +753,9 @@ impl Game {
             predictable: false,
             difficulty,
             decoys: 0,
+            start_loadout: Some(fitted),
+            events_logged: 0,
+            chat_rev: 0,
         };
         g.build_floor(0);
         g
@@ -1024,6 +1039,7 @@ impl Game {
         }
     }
     pub fn log(&mut self, kind: &str, text: &str) {
+        self.events_logged += 1;
         self.events.push_back(Event {
             turn: self.turn,
             kind: kind.into(),
@@ -1034,6 +1050,7 @@ impl Game {
         }
     }
     pub fn add_chat(&mut self, role: &str, text: &str) {
+        self.chat_rev += 1;
         self.chat.push(Chat {
             role: role.into(),
             content: text.chars().take(1200).collect(),
@@ -1084,13 +1101,23 @@ impl Game {
         }
         g
     }
+    /// The modules the run began with. Saves from before this was recorded
+    /// fall back to what is fitted now, which is right unless the player refitted.
+    pub fn starting_loadout(&self) -> &[Module] {
+        self.start_loadout.as_deref().unwrap_or(&self.loadout)
+    }
     /// True when replaying the recorded actions from the seed reproduces this
     /// exact game state: the log is a faithful, deterministic trace.
     pub fn replay_matches(&self) -> bool {
         if !self.replayable {
             return false;
         }
-        let r = Self::replay(self.seed, &self.loadout, self.difficulty, &self.actions);
+        let r = Self::replay(
+            self.seed,
+            self.starting_loadout(),
+            self.difficulty,
+            &self.actions,
+        );
         r.player == self.player
             && r.hp == self.hp
             && r.medkits == self.medkits
@@ -2724,6 +2751,9 @@ impl Game {
         {
             return Err("Invalid counters or action log".into());
         }
+        if self.start_loadout.as_ref().is_some_and(|s| s.len() > 1) {
+            return Err("Invalid starting loadout".into());
+        }
         if self.events.len() > 2000
             || self
                 .events
@@ -3095,6 +3125,34 @@ mod tests {
             1,
             "Custodian-authored record"
         );
+    }
+    #[test]
+    fn replay_starts_from_the_starting_loadout_after_a_refit() {
+        let mut g = Game::new(3);
+        g.unfit(Module::Shield);
+        for _ in 0..3 {
+            g.wait();
+        }
+        assert!(g.replay_matches(), "unfitted mid-run");
+        g.fit(Module::Shield);
+        g.wait();
+        assert!(g.replay_matches(), "refitted in a new order");
+    }
+    #[test]
+    fn the_event_count_keeps_rising_past_the_log_cap() {
+        let mut g = Game::new(1);
+        for _ in 0..2100 {
+            g.log("bench", "x");
+        }
+        assert_eq!(g.events.len(), 2000);
+        assert!(g.events_logged >= 2100);
+    }
+    #[test]
+    fn a_save_cannot_switch_guard_randomness_off() {
+        let mut v = serde_json::to_value(Game::new(1)).unwrap();
+        v["predictable"] = true.into();
+        let g: Game = serde_json::from_value(v).unwrap();
+        assert!(!g.predictable);
     }
     #[test]
     fn replay_reproduces_the_run_and_detects_tampering() {

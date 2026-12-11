@@ -36,4 +36,13 @@ fn core_hot_paths() {
     time("log() at the 2000-event cap", 20000, || {
         g.log("bench", "event text of a realistic length for the log")
     });
+    // A long run's save: thousands of actions on top of the full event log.
+    for _ in 0..9000 {
+        g.wait();
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("bench.save.json");
+    time("save::write (long run)", 50, || {
+        the_last_signal::save::write(&g, &path).unwrap()
+    });
 }

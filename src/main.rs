@@ -502,7 +502,7 @@ async fn main() {
     let mut console_results: Vec<ai::console::Bench> = vec![];
     let mut console_rx: Option<Receiver<ai::console::Msg>> = None;
     let mut console_note = String::new();
-    let mut transcript_key = (usize::MAX, usize::MAX);
+    let mut transcript_key = (usize::MAX, usize::MAX, u64::MAX);
     let mut transcript: Vec<(String, Color)> = vec![];
     let path = save::default_path();
     let (mut ai_config, config_error) = match ai::Config::load() {
@@ -526,10 +526,11 @@ async fn main() {
     let mut overlay_turn = u32::MAX;
     // Short-lived feedback over the player: (label, colour, time born).
     let mut floats: Vec<(String, Color, f64)> = vec![];
-    let mut events_seen = g.events.len();
+    let mut events_seen = g.events_logged;
     let mut hurt_at = -1.0f64;
     // Set once the current run's end has been dealt with (save retired, run recorded).
-    let mut run_recorded = false;
+    // A preview that opens on a finished run must not reach the real history.
+    let mut run_recorded = g.outcome != Outcome::Exploring;
     let mut replay: Option<Replay> = None;
     // Tiles still to walk after a map click or O (explore), one per tick.
     let mut travel: Vec<Pos> = vec![];
@@ -695,10 +696,13 @@ async fn main() {
         }
         let now = get_time();
         // A loaded or restarted game changes the log wholesale: nothing to animate.
-        if g.events.len() < events_seen || g.events.len() > events_seen + 8 {
-            events_seen = g.events.len();
+        // Counted by events ever logged, not by log length: the log is capped,
+        // and its length stops changing once it is full.
+        if g.events_logged < events_seen || g.events_logged > events_seen + 8 {
+            events_seen = g.events_logged;
         }
-        for e in g.events.range(events_seen..) {
+        let fresh = ((g.events_logged - events_seen) as usize).min(g.events.len());
+        for e in g.events.range(g.events.len() - fresh..) {
             let float = match e.kind.as_str() {
                 "damage" => {
                     hurt_at = now;
@@ -722,7 +726,7 @@ async fn main() {
                 floats.push((label.into(), color, now));
             }
         }
-        events_seen = g.events.len();
+        events_seen = g.events_logged;
         floats.retain(|f| now - f.2 < 1.1);
         if g.outcome != Outcome::Exploring && !run_recorded {
             run_recorded = true;
@@ -840,6 +844,7 @@ async fn main() {
         let key = (
             g.chat.len(),
             g.chat.iter().map(|c| c.content.len()).sum::<usize>(),
+            g.chat_rev,
         );
         if key != transcript_key {
             transcript_key = key;
@@ -1054,9 +1059,15 @@ async fn main() {
                 } else {
                     match save::read(&path) {
                         Ok(loaded) => {
+                            loadout = loaded.loadout.clone();
                             g = loaded;
                             let _ = save::retire(&path);
                             run_recorded = false;
+                            overlay = None;
+                            travel.clear();
+                            exploring = false;
+                            end_note.clear();
+                            focused = false;
                             status = "Save loaded, including companion memory. One life: the save file is used up until you press F5 again.".into();
                             scroll = 0;
                             prompt.clear();
@@ -1197,6 +1208,10 @@ async fn main() {
                                 g = loaded;
                                 let _ = save::retire(&path);
                                 run_recorded = false;
+                                overlay = None;
+                                travel.clear();
+                                exploring = false;
+                                end_note.clear();
                                 status = "Save loaded. One life: the save file is used up until you press F5 again.".into();
                                 screen = Screen::Game;
                                 scroll = 0;
@@ -2043,7 +2058,7 @@ async fn main() {
             ) || (can_replay && !focused && is_key_pressed(KeyCode::R))
             {
                 replay = Some(Replay {
-                    game: Game::new_with_difficulty(g.seed, &g.loadout, g.difficulty),
+                    game: Game::new_with_difficulty(g.seed, g.starting_loadout(), g.difficulty),
                     next: 0,
                     paused: false,
                     speed: 8.,

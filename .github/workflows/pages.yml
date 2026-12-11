@@ -1,7 +1,7 @@
 name: Pages
+# Manual only: the repository is private and has no Pages site, so a run on
+# every push could only fail (or publish, where a plan allows private Pages).
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read

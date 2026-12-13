@@ -88,12 +88,15 @@ fn wrapped(s: &str, x: f32, y: f32, width: usize, size: f32, color: Color, max: 
         text(l, x, y + i as f32 * (size + 3.), size, color);
     }
 }
-fn button(label: &str, r: Rect, enabled: bool) -> bool {
+fn mouse_design_pos() -> Vec2 {
     let (mx, my) = mouse_position();
-    let hover = r.contains(vec2(
-        mx * 1280. / screen_width(),
-        my * 800. / screen_height(),
-    ));
+    vec2(
+        mx * 1280. / screen_width().max(1.),
+        my * 800. / screen_height().max(1.),
+    )
+}
+fn button(label: &str, r: Rect, enabled: bool) -> bool {
+    let hover = r.contains(mouse_design_pos());
     draw_rectangle(
         r.x,
         r.y,
@@ -117,12 +120,7 @@ fn button(label: &str, r: Rect, enabled: bool) -> bool {
 }
 /// A smaller button for ECHO's suggested questions.
 fn chip(label: &str, r: Rect, enabled: bool) -> bool {
-    let (mx, my) = mouse_position();
-    let hover = enabled
-        && r.contains(vec2(
-            mx * 1280. / screen_width(),
-            my * 800. / screen_height(),
-        ));
+    let hover = enabled && r.contains(mouse_design_pos());
     draw_rectangle(
         r.x,
         r.y,
@@ -214,6 +212,27 @@ fn map_tile(vp: Vec2) -> Option<Pos> {
         y: y as i32,
     })
 }
+fn draw_tile_glyph(pos: Pos, glyph: &str, color: Color) {
+    text(
+        glyph,
+        31. + pos.x as f32 * 19.,
+        124. + pos.y as f32 * 19.,
+        19.,
+        color,
+    );
+}
+fn draw_recent_events(g: &Game) {
+    for (i, e) in g.events.iter().rev().take(4).enumerate() {
+        let msg = format!("{:03}  {}", e.turn, e.text);
+        text(
+            &msg.chars().take(86).collect::<String>(),
+            28.,
+            700. + i as f32 * 20.,
+            16.,
+            if i == 0 { LIGHT } else { MUTED },
+        );
+    }
+}
 fn draw_map(g: &Game, route: &[Pos]) {
     draw_rectangle(24., 105., 844., 540., PANEL);
     for y in 0..HEIGHT {
@@ -276,11 +295,9 @@ fn draw_map(g: &Game, route: &[Pos]) {
         );
     }
     if let Some(t) = g.terminal.as_ref().filter(|t| g.discovered(t.pos)) {
-        text(
+        draw_tile_glyph(
+            t.pos,
             "T",
-            31. + t.pos.x as f32 * 19.,
-            124. + t.pos.y as f32 * 19.,
-            19.,
             if t.state == TerminalState::Locked {
                 Color::new(0.85, 0.5, 0.95, 1.)
             } else {
@@ -293,24 +310,12 @@ fn draw_map(g: &Game, route: &[Pos]) {
         (g.relay, "R", if g.restored { TEAL } else { AMBER }),
     ] {
         if g.discovered(pos) {
-            text(
-                s,
-                31. + pos.x as f32 * 19.,
-                124. + pos.y as f32 * 19.,
-                19.,
-                c,
-            );
+            draw_tile_glyph(pos, s, c);
         }
     }
     for a in &g.archives {
         if g.discovered(a.pos) && !a.recovered {
-            text(
-                "A",
-                31. + a.pos.x as f32 * 19.,
-                124. + a.pos.y as f32 * 19.,
-                19.,
-                AMBER,
-            );
+            draw_tile_glyph(a.pos, "A", AMBER);
         }
     }
     for e in g.enemies.iter().filter(|e| g.can_see(e.pos)) {
@@ -335,13 +340,7 @@ fn draw_map(g: &Game, route: &[Pos]) {
         );
     }
     for c in g.caches.iter().filter(|c| !c.taken && g.discovered(c.pos)) {
-        text(
-            "C",
-            31. + c.pos.x as f32 * 19.,
-            124. + c.pos.y as f32 * 19.,
-            19.,
-            TEAL,
-        );
+        draw_tile_glyph(c.pos, "C", TEAL);
     }
     for p in g.pickups.iter().filter(|p| !p.taken && g.discovered(p.pos)) {
         let (glyph, color) = match p.kind {
@@ -351,20 +350,12 @@ fn draw_map(g: &Game, route: &[Pos]) {
             PickupKind::Decoy => ("b", TEAL),
             PickupKind::Overcharge => ("%", CORAL),
         };
-        text(
-            glyph,
-            31. + p.pos.x as f32 * 19.,
-            124. + p.pos.y as f32 * 19.,
-            19.,
-            color,
-        );
+        draw_tile_glyph(p.pos, glyph, color);
     }
     for e in g.enemies.iter().filter(|e| g.can_see(e.pos)) {
-        text(
+        draw_tile_glyph(
+            e.pos,
             e.kind.glyph(),
-            31. + e.pos.x as f32 * 19.,
-            124. + e.pos.y as f32 * 19.,
-            19.,
             match e.kind {
                 EnemyKind::Sentinel => CORAL,
                 EnemyKind::Hunter => AMBER,
@@ -588,6 +579,7 @@ async fn main() {
                             String::new()
                         };
                         console_sel = console_sel.min(m.len().saturating_sub(1));
+                        console_top = console_top.min(m.len().saturating_sub(CONSOLE_ROWS));
                         console_models = m;
                     }
                     Ok(Msg::Models(Err(e))) => {
@@ -756,8 +748,7 @@ async fn main() {
         }
         let map_t = get_time();
         draw_map(&g, &overlay_path);
-        let (mx, my) = mouse_position();
-        let vp = vec2(mx * 1280. / screen_width(), my * 800. / screen_height());
+        let vp = mouse_design_pos();
         let looked = matches!(screen, Screen::Game)
             .then(|| map_tile(vp))
             .flatten()
@@ -805,16 +796,7 @@ async fn main() {
                 MUTED,
             ),
         }
-        for (i, e) in g.events.iter().rev().take(4).enumerate() {
-            let msg = format!("{:03}  {}", e.turn, e.text);
-            text(
-                &msg.chars().take(86).collect::<String>(),
-                28.,
-                700. + i as f32 * 20.,
-                16.,
-                if i == 0 { LIGHT } else { MUTED },
-            );
-        }
+        draw_recent_events(&g);
         match g.hint() {
             Some(h) => text(&format!("> {h}"), 28., 788., 16., AMBER),
             None => text(
@@ -1017,8 +999,7 @@ async fn main() {
                 } else if is_key_pressed(KeyCode::E) {
                     if g.terminal_in_reach() {
                         screen = Screen::Terminal;
-                    }
-                    if g.ready_to_transmit() {
+                    } else if g.ready_to_transmit() {
                         screen = Screen::Transmit;
                     } else {
                         g.interact();
@@ -1064,9 +1045,12 @@ async fn main() {
                             let _ = save::retire(&path);
                             run_recorded = false;
                             overlay = None;
+                            overlay_turn = u32::MAX;
                             travel.clear();
                             exploring = false;
                             end_note.clear();
+                            floats.clear();
+                            hurt_at = -1.0;
                             focused = false;
                             status = "Save loaded, including companion memory. One life: the save file is used up until you press F5 again.".into();
                             scroll = 0;
@@ -1209,12 +1193,17 @@ async fn main() {
                                 let _ = save::retire(&path);
                                 run_recorded = false;
                                 overlay = None;
+                                overlay_turn = u32::MAX;
                                 travel.clear();
                                 exploring = false;
                                 end_note.clear();
+                                floats.clear();
+                                hurt_at = -1.0;
+                                focused = false;
                                 status = "Save loaded. One life: the save file is used up until you press F5 again.".into();
                                 screen = Screen::Game;
                                 scroll = 0;
+                                prompt.clear();
                             }
                             Err(e) => status = e,
                         }
@@ -1231,7 +1220,7 @@ async fn main() {
                             "AI CONSOLE / C",
                             Rect::new(217., 591., 225., 36.),
                             pending.is_none(),
-                        ) || is_key_pressed(KeyCode::C))
+                        ) || (pending.is_none() && is_key_pressed(KeyCode::C)))
                     {
                         screen = Screen::Console;
                         if console_models.is_empty() && console_rx.is_none() {
@@ -1612,6 +1601,14 @@ async fn main() {
                     let mut start = |g: &mut Game, new_seed: u64, note: &str| {
                         *g = Game::new_with_difficulty(new_seed, &loadout, difficulty);
                         run_recorded = false;
+                        overlay = None;
+                        overlay_turn = u32::MAX;
+                        travel.clear();
+                        exploring = false;
+                        end_note.clear();
+                        floats.clear();
+                        hurt_at = -1.0;
+                        focused = false;
                         screen = Screen::Game;
                         prompt.clear();
                         scroll = 0;
@@ -1626,10 +1623,10 @@ async fn main() {
                     }
                     if button("DAILY SIGNAL", Rect::new(217., 485., 230., 42.), true) {
                         // Same complex for everyone today: compare scores.
-                        let day = (macroquad::miniquad::date::now() / 86_400.) as u64;
+                        let day = profile::day_of(macroquad::miniquad::date::now());
                         start(
                             &mut g,
-                            20_000_000 + day,
+                            profile::DAILY_BASE + day,
                             "Daily signal: everyone gets this same complex today. Compare scores.",
                         );
                     }
@@ -1751,16 +1748,7 @@ async fn main() {
                             if r.game.hp < 8 { CORAL } else { TEAL },
                         );
                         draw_map(&r.game, &[]);
-                        for (i, e) in r.game.events.iter().rev().take(4).enumerate() {
-                            let msg = format!("{:03}  {}", e.turn, e.text);
-                            text(
-                                &msg.chars().take(86).collect::<String>(),
-                                28.,
-                                700. + i as f32 * 20.,
-                                16.,
-                                if i == 0 { LIGHT } else { MUTED },
-                            );
-                        }
+                        draw_recent_events(&r.game);
                         text(
                             "SPACE pause   RIGHT step   + / - speed   ESC close",
                             28.,
@@ -1900,13 +1888,15 @@ async fn main() {
                         MUTED,
                         4,
                     );
+                    let in_reach = g.terminal_in_reach();
                     let mut pick = None;
                     for (i, o) in c.options.iter().enumerate() {
                         if button(
                             &format!("{}  {}", i + 1, o),
                             Rect::new(217., 440. + i as f32 * 50., 600., 40.),
-                            g.terminal_in_reach(),
-                        ) || is_key_pressed([KeyCode::Key1, KeyCode::Key2, KeyCode::Key3][i])
+                            in_reach,
+                        ) || (in_reach
+                            && is_key_pressed([KeyCode::Key1, KeyCode::Key2, KeyCode::Key3][i]))
                         {
                             pick = Some(i);
                         }

@@ -169,17 +169,10 @@ pub fn store(p: &Profile) -> Result<(), String> {
 #[cfg(not(target_arch = "wasm32"))]
 pub fn store_to(p: &Profile, path: &std::path::Path) -> Result<(), String> {
     use std::io::Write;
-    let dir = path
-        .parent()
-        .filter(|d| !d.as_os_str().is_empty())
-        .unwrap_or(std::path::Path::new("."));
-    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    let mut tmp = tempfile::NamedTempFile::new_in(dir).map_err(|e| e.to_string())?;
-    tmp.write_all(p.to_json().as_bytes())
-        .map_err(|e| e.to_string())?;
-    tmp.as_file().sync_all().map_err(|e| e.to_string())?;
-    tmp.persist(path).map_err(|e| e.to_string())?;
-    Ok(())
+    crate::save::write_atomic(path, |out| {
+        out.write_all(p.to_json().as_bytes())
+            .map_err(|e| e.to_string())
+    })
 }
 
 // In the browser the profile lives in localStorage, through a tiny plugin in

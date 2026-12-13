@@ -2797,7 +2797,7 @@ impl Game {
         }
         if (self.outcome == Outcome::Dead) != (self.hp == 0)
             || self.outcome == Outcome::Escaped && !self.restored
-            || (self.outcome == Outcome::Escaped) != self.signal.is_some() && self.signal.is_some()
+            || (self.outcome == Outcome::Escaped) != self.signal.is_some()
         {
             return Err("Inconsistent outcome".into());
         }
@@ -3432,12 +3432,20 @@ mod tests {
         g.validate().unwrap();
     }
     #[test]
-    fn invalid_loadouts_are_rejected() {
+    fn invalid_loadouts_and_outcomes_are_rejected() {
         let mut g = Game::new(3);
         g.loadout = vec![Module::Shield, Module::Shield];
         assert!(g.validate().is_err());
         g.loadout = Module::ALL.to_vec();
         assert!(g.validate().is_err());
+        let mut escaped = Game::new(3);
+        escaped.restored = true;
+        escaped.archives.iter_mut().for_each(|a| a.recovered = true);
+        escaped.outcome = Outcome::Escaped;
+        assert!(
+            escaped.validate().is_err(),
+            "escaped without a signal must be rejected"
+        );
     }
     /// An open, all-floor room with the player in the middle and no foes.
     fn arena() -> Game {

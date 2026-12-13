@@ -30,26 +30,37 @@ pub fn default_path() -> PathBuf {
     base.unwrap_or_else(|| PathBuf::from("."))
         .join("the-last-signal/expedition.save.json")
 }
+/// Atomically write a file by creating its parent directory, writing to a
+/// temporary file in the same directory, syncing to disk, and renaming.
 #[cfg(not(target_arch = "wasm32"))]
-pub fn write(game: &Game, path: &Path) -> Result<(), String> {
-    game.validate()?;
+pub fn write_atomic(
+    path: &Path,
+    write_fn: impl FnOnce(&mut std::io::BufWriter<&mut tempfile::NamedTempFile>) -> Result<(), String>,
+) -> Result<(), String> {
+    use std::io::Write;
     let parent = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
     std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    use std::io::Write;
     let mut tmp = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
     // Buffered: the serializer emits tens of thousands of tiny writes, each a
     // system call on a bare file (a quarter of a second on a long run).
     let mut out = std::io::BufWriter::new(&mut tmp);
-    serde_json::to_writer_pretty(&mut out, &EnvelopeRef { version: 4, game })
-        .map_err(|e| e.to_string())?;
+    write_fn(&mut out)?;
     out.flush().map_err(|e| e.to_string())?;
     drop(out);
     tmp.as_file().sync_all().map_err(|e| e.to_string())?;
     tmp.persist(path).map_err(|e| e.to_string())?;
     Ok(())
+}
+#[cfg(not(target_arch = "wasm32"))]
+pub fn write(game: &Game, path: &Path) -> Result<(), String> {
+    game.validate()?;
+    write_atomic(path, |out| {
+        serde_json::to_writer_pretty(out, &EnvelopeRef { version: 4, game })
+            .map_err(|e| e.to_string())
+    })
 }
 /// Read a whole file of at most `limit` bytes as UTF-8, refusing anything
 /// longer before it is held in memory.

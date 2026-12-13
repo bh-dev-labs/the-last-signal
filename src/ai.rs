@@ -489,17 +489,10 @@ pub mod console {
     }
     #[cfg(not(target_arch = "wasm32"))]
     pub fn save_config_to(c: &Config, path: &std::path::Path) -> Result<(), String> {
-        use std::io::Write;
         c.validate()?;
-        let dir = path
-            .parent()
-            .filter(|p| !p.as_os_str().is_empty())
-            .unwrap_or(std::path::Path::new("."));
-        let mut tmp = tempfile::NamedTempFile::new_in(dir).map_err(|e| e.to_string())?;
-        serde_json::to_writer_pretty(&mut tmp, c).map_err(|e| e.to_string())?;
-        tmp.flush().map_err(|e| e.to_string())?;
-        tmp.persist(path).map_err(|e| e.to_string())?;
-        Ok(())
+        crate::save::write_atomic(path, |out| {
+            serde_json::to_writer_pretty(out, c).map_err(|e| e.to_string())
+        })
     }
     #[cfg(target_arch = "wasm32")]
     pub fn save_config(_: &Config) -> Result<(), String> {
